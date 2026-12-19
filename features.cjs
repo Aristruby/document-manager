@@ -9,7 +9,16 @@ const assert = require('node:assert/strict')
     window.webkit = {
       messageHandlers: {
         host: {
-          async postMessage({ op, source, data, provider, url, value }) {
+          async postMessage({
+            op,
+            source,
+            data,
+            provider,
+            url,
+            value,
+            query,
+            link,
+          }) {
             if (op === 'testDeepSeek') return ['deepseek-v4-pro']
             if (op === 'load') return localStorage.db
             if (op === 'save') return (localStorage.db = data)
@@ -20,7 +29,28 @@ const assert = require('node:assert/strict')
               sessionStorage.setItem(account, value ? 'saved' : '')
               return true
             }
+            if (op === 'visit') {
+              window.visited = link
+              return true
+            }
+            if (op === 'ai') {
+              window.lastRequest = JSON.parse(data)
+              return JSON.stringify({
+                choices: [
+                  {
+                    message: {
+                      content: data.includes('网页摘要')
+                        ? data.includes('错误编号')
+                          ? '编造的答复 [99]'
+                          : '根据摘要回答 [1]'
+                        : '测试答复 [1.2]',
+                    },
+                  },
+                ],
+              })
+            }
             if (op !== 'research') return true
+            if (query === '搜索失败') throw Error('offline')
             if (source === 'web')
               return '<rss><channel><item><title>城市规划研究</title><link>https://example.com/city</link><description>城市绿地与交通规划</description></item></channel></rss>'
             const api = JSON.parse(data)
@@ -163,6 +193,71 @@ const assert = require('node:assert/strict')
   await click('settings')
   assert.equal(await p.locator('#forgetKey').isVisible(), false)
   console.log('credential settings passed')
+  await click('config')
+  await click('open:0')
+  await click('ai')
+  await p.fill('#prompt', '测试问题')
+  await click('directAsk')
+  assert.equal(await p.inputValue('#prompt'), '测试问题')
+  assert.ok(await p.isChecked('#onlineQA'))
+  await click('send')
+  await p.waitForSelector('.pageSources button')
+  await p.click('.response a')
+  assert.equal(
+    await p.evaluate(() => window.visited),
+    'https://example.com/city',
+  )
+  assert.match(await p.innerText('.pageSources'), /城市规划研究/)
+  const webRequest = await p.evaluate(() => window.lastRequest)
+  assert.ok(!JSON.stringify(webRequest).includes('城市与自然'))
+  assert.match(webRequest.messages[1].content, /城市绿地与交通规划/)
+  await click('append')
+  assert.match(await p.innerText('#text'), /https:\/\/example.com\/city/)
+  await p.fill('#prompt', '错误编号')
+  await click('send')
+  await p.waitForSelector('.pageSources button')
+  assert.doesNotMatch(await p.innerText('.response'), /编造的答复/)
+  await p.fill('#prompt', '搜索失败')
+  await click('send')
+  await p.waitForFunction(() =>
+    document.querySelector('#progress').textContent.includes('没有取得'),
+  )
+  assert.equal(await p.locator('.pageSources').count(), 0)
+  await click('history')
+  await click('loadHistory:1')
+  assert.match(await p.innerText('.pageSources'), /城市规划研究/)
+  await p.uncheck('#onlineQA')
+  await click('send')
+  await p.waitForSelector('.response')
+  assert.equal(await p.innerText('.response'), '测试答复 [1.2]')
+  const request = await p.evaluate(() => window.lastRequest)
+  assert.equal(request.messages.length, 2)
+  assert.deepEqual(request.messages[1], { role: 'user', content: '测试问题' })
+  assert.ok(!JSON.stringify(request).includes('城市与自然'))
+  assert.equal(await p.locator('.scopeList .line').count(), 0)
+  await click('research')
+  assert.equal(await p.inputValue('#keywords'), '测试问题')
+  await click('lookup')
+  await p.check('#hit0')
+  await click('analyzeHits')
+  assert.equal(await p.locator('.scopeList .line').count(), 1)
+  await click('scope')
+  await click('pickNone')
+  await click('picked')
+  await p.fill('#prompt', '第二个问题')
+  await click('send')
+  await p.waitForSelector('.response')
+  assert.equal(
+    await p.evaluate(() => window.lastRequest.messages[1].content),
+    '第二个问题',
+  )
+  await p.reload()
+  await click('ai')
+  await p.waitForSelector('[data-a="directAsk"].chosen')
+  await click('history')
+  await click('loadHistory:0')
+  assert.equal(await p.inputValue('#prompt'), '第二个问题')
+  console.log('direct questions and isolated web sources passed')
   await browser.close()
 })().catch((e) => {
   console.error(e)

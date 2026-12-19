@@ -3,6 +3,14 @@ import pathlib,subprocess,tempfile,shutil,json,threading,http.server
 requests=[]
 class Model(http.server.BaseHTTPRequestHandler):
  def do_POST(self):
+  if self.path=='/images':
+   import base64
+   assert json.loads(self.rfile.read(int(self.headers['Content-Length'])))['prompt']=='山川'
+   assert not self.headers.get('Authorization')
+   self.send_response(200)
+   self.end_headers()
+   self.wfile.write(json.dumps({'data':[{'b64_json':base64.b64encode(pathlib.Path('web/icon.png').read_bytes()).decode()}]}).encode())
+   return
   assert self.path=='/v1/chat/completions'
   assert self.headers.get('Authorization')=='Bearer synthetic-native-test'
   data=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
@@ -102,10 +110,38 @@ with tempfile.TemporaryDirectory() as tmp:
             }
             click('go:home')
             click('open:0')
+            click('ai');click('draw');click('draw-art')
+            q('#artURL').value='http://127.0.0.1:PORT/images'
+            q('#drawPrompt').value='山川';click('generate')
+            await until(()=>q('#picture img')?.naturalWidth)
+            click('draw-map');click('exampleMap')
+            await until(()=>q('#picture img')?.naturalWidth)
+            click('addImage');await until(()=>q('#text img')?.naturalWidth)
+            const before=q('#text').textContent
+            q('#text').focus()
+            getSelection().collapse(q('#text p').firstChild,3)
+            click('insertPictures')
+            await until(()=>document.querySelectorAll('#text img').length===3)
+            if(q('#text').textContent!==before||q('#text img').alt!=='icon')throw Error('manual insert failed')
+            click('go:home');click('open:0')
+            await until(()=>[...document.querySelectorAll('#text img')].filter(img=>img.naturalWidth).length===3)
             for(const ext of ['docx','pdf','md','txt']){
                 click('export:0');click('writeFile:0:'+ext)
                 await until(()=>!q('.exportChoices'))
             }
+            for(let i=0;i<2;i++){
+                q('#text img').click()
+                q('#imageFrame button').click()
+            }
+            const originalText=q('#text').textContent
+            q('#text img').click()
+            q('#imageFrame button').click()
+            if(q('#text img')||q('#text').textContent!==originalText)throw Error('image deletion failed')
+            q('#restoreImage').click()
+            await until(()=>q('#text img'))
+            q('#text img').click()
+            q('#text').dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',bubbles:true}))
+            if(q('#text img')||q('#text').textContent!==originalText)throw Error('keyboard deletion failed')
             click('go:home')
             const findWord=()=>[...document.querySelectorAll('.row[data-a]')].filter(r=>r.querySelector('.W')&&r.querySelector('b').textContent==='test')
             findWord().at(-1).click()
@@ -125,6 +161,9 @@ with tempfile.TemporaryDirectory() as tmp:
           }catch{print(error)}
           NSApp.terminate(nil)
         }'''.replace('PORT',str(server.server_port))).replace('NSApp.activate(ignoringOtherApps:true)','')
+ src=src[:src.index('let picker = NSOpenPanel()')] + '''
+                let urls = ["icon.png","0.jpg"].map{Bundle.main.resourceURL!.appendingPathComponent($0)}
+                ''' + src[src.index('let options: [CFString:Any] = [',src.index('case "chooseImages"')):]
  pathlib.Path(tmp+'/Test.swift').write_text(src)
  subprocess.run(['swiftc','-parse-as-library',tmp+'/Test.swift','-o',str(app)+'/Contents/MacOS/Wenshu'],check=True)
  for _ in range(2):
@@ -132,6 +171,7 @@ with tempfile.TemporaryDirectory() as tmp:
   assert 'synthetic-native-test' not in pathlib.Path(tmp+'/library.json').read_text()
  db=json.loads(pathlib.Path(tmp+'/library.json').read_text())
  print(len(requests),[(x['title'],x.get('ocr'),x.get('blank')) for x in db['docs'][:4]])
+ assert '<img' not in next(x for x in db['docs'] if x['id']==0)['html']
  assert len(requests)>=3 and any('长文。末尾证据' in s for s in requests)
  assert len(db['docs'])==15 and '第 2 页' in db['docs'][0]['html'] and 'data-pidref' in db['docs'][0]['html']
 
@@ -140,6 +180,16 @@ with tempfile.TemporaryDirectory() as tmp:
   for ext in ['txt','md']:
    value=(folder/(title+'.'+ext)).read_text()
    assert expected in value and title in value
+  if expected=='雨水':
+   import zipfile
+   import xml.etree.ElementTree as ET
+   archive=zipfile.ZipFile(folder/(title+'.docx'))
+   for part in ['word/document.xml','word/_rels/document.xml.rels','[Content_Types].xml']:
+    ET.fromstring(archive.read(part))
+   assert len([p for p in archive.namelist() if p.startswith('word/media/wsPic')])==3
+   assert archive.read('word/media/wsPic1.png').startswith(b'\x89PNG')
+   assert b'/Image' in (folder/(title+'.pdf')).read_bytes()
+   assert 'data:image/png;base64,' in (folder/(title+'.md')).read_text()
   word=subprocess.check_output(['textutil','-convert','txt','-stdout',str(folder/(title+'.docx'))]).decode()
   assert expected in word and title in word,word[:120]
   subprocess.run(['swift','-e','import PDFKit;let pdf=PDFDocument(url:URL(fileURLWithPath:CommandLine.arguments[1]))!; precondition(pdf.pageCount>0 && pdf.string!.contains(CommandLine.arguments[2]))',str(folder/(title+'.pdf')),expected],check=True)

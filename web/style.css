@@ -1200,3 +1200,167 @@ header .danger:hover {
     justify-content: flex-end;
   }
 }
+.artActions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 14px 0 12px;
+}
+.dialog:has(#artStudio) {
+  width: min(1070px, 94vw);
+  max-height: 92vh;
+}
+#artStudio {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 24px;
+}
+#drawingForm {
+  max-height: calc(92vh - 115px);
+  overflow: auto;
+  padding-right: 6px;
+}
+#drawingForm label {
+  margin: 8px 0 4px;
+}
+#drawingForm textarea {
+  margin: 0;
+  min-height: 66px;
+  height: 80px;
+  line-height: 1.45;
+  font-size: 14px;
+  padding: 7px;
+}
+#drawingForm #drawPrompt {
+  height: 66px;
+}
+#drawingForm .wide {
+  margin-top: 8px;
+}
+#drawingForm summary {
+  margin: 15px 0;
+  cursor: pointer;
+  color: var(--green);
+}
+#drawingForm small {
+  display: block;
+  line-height: 1.65;
+  margin-top: 10px;
+}
+#drawStatus {
+  font-size: 13px;
+  color: #99501d;
+  overflow-wrap: anywhere;
+}
+#drawingForm [hidden] {
+  display: none;
+}
+.drawingRight {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+#picture {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 260px;
+  background: #f2f5f4;
+  border-radius: 10px;
+  padding: 12px;
+}
+#picture img {
+  width: 100%;
+  max-height: calc(92vh - 210px);
+  object-fit: contain;
+}
+#picture center svg {
+  margin: 0 auto 10px;
+}
+#text img,
+#proof img {
+  max-width: 100%;
+  height: auto;
+  margin: 12px auto;
+  display: block;
+}
+#text p:has(img),
+#proof p:has(img) {
+  text-indent: 0;
+}
+.paper {
+  position: relative;
+}
+#text img {
+  cursor: pointer;
+}
+#imageFrame {
+  position: absolute;
+  pointer-events: none;
+  outline: 2px solid var(--green);
+  border-radius: 3px;
+}
+#imageFrame button {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  pointer-events: auto;
+  background: white;
+  color: #bc342b;
+  border: 1px solid #ead8d6;
+  box-shadow: 0 2px 8px #102d3020;
+  white-space: nowrap;
+}
+#imageFrame button:hover {
+  background: #fff1ef;
+}
+@media print {
+  #imageFrame {
+    display: none;
+  }
+}
+#restoreImage {
+  color: var(--green);
+  background: #eaf5f1;
+}
+.questionMode {
+  flex: 1;
+  min-width: 0;
+}
+.questionMode button {
+  padding-inline: 5px;
+  font-size: 13px;
+}
+.onlineChoice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0 4px;
+  color: var(--green);
+  cursor: pointer;
+}
+.onlineChoice input {
+  margin: 0;
+  accent-color: var(--green);
+}
+.pageSources {
+  border-top: 1px solid var(--line);
+  margin: 16px 0;
+}
+.pageSources button {
+  width: 100%;
+  height: auto;
+  display: block;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 8px;
+}
+.pageSources small {
+  display: block;
+  margin-top: 4px;
+}
+.response a[data-a='visit'] {
+  cursor: pointer;
+}

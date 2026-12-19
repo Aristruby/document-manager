@@ -1,4 +1,5 @@
 import Cocoa
+import ImageIO
 import WebKit
 import PDFKit
 import CryptoKit
@@ -187,10 +188,33 @@ func chatEndpoint(_ address: String) -> URL? {
     }
 
     private func richText(_ html: String) throws -> NSAttributedString {
-        try NSAttributedString(data:Data(html.utf8),options:[
+        // AppKit's HTML reader does not reliably load embedded data URLs.
+        let source = NSMutableString(string:html)
+        let pattern = try NSRegularExpression(pattern:#"<img\b[^>]*?src="data:image/png;base64,([A-Za-z0-9+/=]+)"[^>]*>"#)
+        var pictures = [(String,Data)]()
+        for match in pattern.matches(in:html,range:NSRange(location:0,length:source.length)).reversed() {
+            guard let bytes=Data(base64Encoded:source.substring(with:match.range(at:1))) else { continue }
+            let marker=UUID().uuidString
+            pictures.append((marker,bytes))
+            source.replaceCharacters(in:match.range,with:marker)
+        }
+        let article = try NSMutableAttributedString(data:Data((source as String).utf8),options:[
             .documentType:NSAttributedString.DocumentType.html,
             .characterEncoding:String.Encoding.utf8.rawValue
         ],documentAttributes:nil)
+        for (marker,bytes) in pictures {
+            let range=(article.string as NSString).range(of:marker)
+            guard range.location != NSNotFound, let image=NSImage(data:bytes) else {continue}
+            let size=image.size
+            let scale=min(1,420/size.width,560/size.height)
+            image.size=NSSize(width:size.width*scale,height:size.height*scale)
+            let wrapper=FileWrapper(regularFileWithContents:bytes)
+            wrapper.preferredFilename=marker+".png"
+            let attachment=NSTextAttachment(fileWrapper:wrapper)
+            attachment.attachmentCell=NSTextAttachmentCell(imageCell:image)
+            article.replaceCharacters(in:range,with:NSAttributedString(attachment:attachment))
+        }
+        return article
     }
 
     private func printOperation(_ article: NSAttributedString) -> NSPrintOperation {
@@ -318,12 +342,75 @@ func chatEndpoint(_ address: String) -> URL? {
                         replyHandler(result,nil)
                     }catch{replyHandler(nil,error.localizedDescription)}
                 }
+            case "chooseImages":
+                let picker = NSOpenPanel()
+                picker.prompt = "插入图片"
+                picker.allowsMultipleSelection = true
+                picker.allowedContentTypes = [.png, .jpeg, .heic, .heif, .webP, .tiff, .gif, .bmp]
+                guard picker.runModal() == .OK else { replyHandler([],nil); return }
+                let urls = picker.urls
+                let options: [CFString:Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways:true,
+                    kCGImageSourceCreateThumbnailWithTransform:true,
+                    kCGImageSourceThumbnailMaxPixelSize:2048
+                ]
+                var pictures = [[String:String]]()
+                for url in urls {
+                    let encoded: String? = autoreleasepool {
+                        guard let source = CGImageSourceCreateWithURL(url as CFURL,nil),
+                              let image = CGImageSourceCreateThumbnailAtIndex(source,0,options as CFDictionary)
+                        else { return nil }
+                        return NSBitmapImageRep(cgImage:image).representation(using:.png,properties:[:])?.base64EncodedString()
+                    }
+                    guard let png = encoded else {
+                        replyHandler(nil,"无法读取图片「"+url.lastPathComponent+"」，未插入本批图片"); return
+                    }
+                    pictures.append(["name":url.deletingPathExtension().lastPathComponent,"png":png])
+                }
+                replyHandler(pictures,nil)
+            case "savePNG":
+                guard let data=Data(base64Encoded:p["png"] ?? ""),NSImage(data:data) != nil else {
+                    replyHandler(nil,"图片无效");return
+                }
+                guard let url=destination(p["title"] ?? "插图",ext:"png") else {replyHandler(nil,nil);return}
+                try data.write(to:url,options:.atomic)
+                replyHandler(url.lastPathComponent,nil)
+            case "generateImage":
+                guard let address=p["url"],let url=URL(string:address),url.user==nil,url.password==nil,
+                      url.scheme=="https" || (url.scheme=="http" && ["127.0.0.1","localhost"].contains(url.host ?? "")) else {
+                    replyHandler(nil,"请填写 HTTPS 或本机图片接口");return
+                }
+                var req=URLRequest(url:url,timeoutInterval:240)
+                req.httpMethod="POST"
+                req.setValue("application/json",forHTTPHeaderField:"Content-Type")
+                if let token=try Credentials.read(Credentials.model("image:"+address)) {
+                    req.setValue("Bearer "+token,forHTTPHeaderField:"Authorization")
+                }
+                req.httpBody=try JSONSerialization.data(withJSONObject:["model":p["model"] ?? "","prompt":p["prompt"] ?? "","n":1])
+                requestTask=Task {
+                    do {
+                        let (data,response)=try await URLSession.shared.data(for:req)
+                        let status=(response as? HTTPURLResponse)?.statusCode ?? 0
+                        guard status==200 else {replyHandler(nil,"绘图接口 HTTP "+String(status)+"，请检查密钥、模型及额度");return}
+                        let obj=try JSONSerialization.jsonObject(with:data) as? [String:Any]
+                        guard let rows=obj?["data"] as? [[String:Any]],let base=rows.first?["b64_json"] as? String,
+                              let bytes=Data(base64Encoded:base),let bitmap=NSBitmapImageRep(data:bytes),
+                              let png=bitmap.representation(using:.png,properties:[:]) else {
+                            replyHandler(nil,"需要返回 data[0].b64_json 的图片生成接口");return
+                        }
+                        replyHandler(png.base64EncodedString(),nil)
+                    }catch{replyHandler(nil,error.localizedDescription)}
+                }
+            case "wordTemplate":
+                replyHandler(try exportData(p,ext:"docx").base64EncodedString(),nil)
             case "export":
                 guard let ext=p["format"], ["pdf","docx","md","txt"].contains(ext),
                       let dest=destination(p["title"] ?? "文稿",ext:ext) else {
                     replyHandler(nil,nil);return
                 }
-                let data=try exportData(p,ext:ext)
+                let data:Data
+                if ext=="docx",let payload=p["word"],let word=Data(base64Encoded:payload) {data=word}
+                else {data=try exportData(p,ext:ext)}
                 try data.write(to:dest,options:.atomic)
                 replyHandler(dest.lastPathComponent,nil)
             case "print":
@@ -354,7 +441,7 @@ func chatEndpoint(_ address: String) -> URL? {
                 }
                 request.timeoutInterval=25
                 request.httpShouldHandleCookies=false
-                Task {
+                let lookup = Task {
                     do {
                         let (data,response)=try await URLSession.shared.data(for:request)
                         guard let http=response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
@@ -363,6 +450,7 @@ func chatEndpoint(_ address: String) -> URL? {
                         replyHandler(String(decoding:data,as:UTF8.self),nil)
                     }catch {replyHandler(nil,error.localizedDescription)}
                 }
+                if p["forAnswer"]=="yes" {requestTask=lookup}
             case "cancelAI":
                 requestTask?.cancel()
                 replyHandler(true,nil)
