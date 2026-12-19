@@ -1,0 +1,25 @@
+{
+  "name": "document-manager",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "node check.cjs && node workflow.cjs && node features.cjs && node autosave.cjs",
+    "build": "bash build.sh",
+    "start": "bash build.sh && open 文枢.app",
+    "native-test": "bash build.sh && python3 native_test.py"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "dompurify": "^3.5.1",
+    "esbuild": "^0.28.2",
+    "lucide": "^1.94.0",
+    "mammoth": "^1.13.1"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.1"
+  }
+}
