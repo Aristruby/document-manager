@@ -1293,27 +1293,73 @@ header .danger:hover {
   position: relative;
 }
 #text img {
-  cursor: pointer;
+  cursor: zoom-in;
 }
 #imageFrame {
-  position: absolute;
-  pointer-events: none;
-  outline: 2px solid var(--green);
-  border-radius: 3px;
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: #142321ed;
+  color: white;
+  overflow: hidden;
+}
+#imageFrame[open] {
+  display: flex;
+  flex-direction: column;
+}
+#imageFrame::backdrop {
+  background: #11202180;
+}
+.viewerBar {
+  padding: 12px 22px 12px 78px;
+  background: #142321;
+  gap: 8px;
+}
+.viewerBar b {
+  max-width: 26vw;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+.viewerBar output {
+  min-width: 56px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 #imageFrame button {
-  position: absolute;
-  right: 8px;
-  top: 8px;
-  pointer-events: auto;
-  background: white;
-  color: #bc342b;
-  border: 1px solid #ead8d6;
-  box-shadow: 0 2px 8px #102d3020;
-  white-space: nowrap;
+  color: white;
+  background: transparent;
+  border: 0;
 }
-#imageFrame button:hover {
-  background: #fff1ef;
+#imageFrame button:hover,
+#imageFrame button:focus-visible {
+  background: #ffffff21;
+}
+#imageFrame [data-a='deletePicture'] {
+  color: #ffb8ac;
+}
+.viewerStage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  cursor: zoom-out;
+}
+.viewerStage img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  cursor: grab;
+  touch-action: none;
+  max-width: none;
+  box-shadow: 0 8px 40px #0004;
+}
+.viewerStage img:active {
+  cursor: grabbing;
 }
 @media print {
   #imageFrame {

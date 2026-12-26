@@ -1,4 +1,4 @@
-import { illustratedWord } from './word-images.js'
+import { wordDocument } from './word-images.js'
 import { drawMap, drawSteps, example } from './drawing.js'
 import * as icons from 'lucide'
 import mammoth from 'mammoth/mammoth.browser'
@@ -533,51 +533,156 @@ function editor(d) {
 }
 // Keep image controls outside the editable HTML so they never enter a saved draft.
 function imageControls(editor) {
-  const paper = editor.parentElement
-  const frame = document.createElement('div')
-  frame.id = 'imageFrame'
-  frame.hidden = true
-  frame.innerHTML =
-    '<button type="button" title="删除图片（Delete）">' +
-    icon('Trash2') +
-    '删除图片</button>'
-  paper.append(frame)
-  let selected
-  function position() {
-    if (!selected?.isConnected) return clear()
-    const image = selected.getBoundingClientRect()
-    const page = paper.getBoundingClientRect()
-    Object.assign(frame.style, {
-      top: image.top - page.top + 'px',
-      left: image.left - page.left + 'px',
-      width: image.width + 'px',
-      height: image.height + 'px',
-    })
+  editor.addEventListener('mousedown', (e) => {
+    if (e.target.matches('img') && e.button === 0) e.preventDefault()
+  })
+  editor.addEventListener('click', (e) => {
+    if (!e.target.matches('img')) return
+    e.preventDefault()
+    previewImage(editor, e.target)
+  })
+}
+
+function previewImage(editor, image) {
+  const dialog = document.createElement('dialog')
+  dialog.id = 'imageFrame'
+  dialog.setAttribute('aria-label', '图片预览')
+  dialog.innerHTML = `<div class="line viewerBar">
+    <b></b>
+    ${btn('smaller', 'Minus', '', '', '缩小（−）')}
+    <output></output>
+    ${btn('larger', 'Plus', '', '', '放大（+）')}
+    ${btn('fit', 'Maximize', '适应窗口')}
+    ${btn('actual', 'Scan', '原始大小')}
+    <div class="space"></div>
+    ${btn('deletePicture', 'Trash2', '删除图片', '', '删除图片（Delete）')}
+    ${btn('exitPreview', 'X', '', '', '关闭（Esc）')}
+    </div><div class="viewerStage"><img draggable="false" alt=""></div>`
+  const stage = dialog.querySelector('.viewerStage'),
+    pic = stage.querySelector('img')
+  const button = (id) => dialog.querySelector('[data-a="' + id + '"]')
+  dialog.querySelector('b').textContent = image.alt || '图片预览'
+  pic.src = image.src
+  document.body.append(dialog)
+  dialog.showModal()
+  let zoom = 1,
+    x = 0,
+    y = 0,
+    drag = null,
+    fitted = true
+  const w = image.naturalWidth || image.width,
+    h = image.naturalHeight || image.height
+  const fit = () =>
+    Math.min((stage.clientWidth - 48) / w, (stage.clientHeight - 48) / h)
+  const clamp = (v, max) => Math.max(-max, Math.min(v, max))
+  function paint() {
+    if (fitted) {
+      zoom = fit()
+      x = y = 0
+    }
+    x = clamp(x, Math.max(0, (w * zoom - stage.clientWidth) / 2))
+    y = clamp(y, Math.max(0, (h * zoom - stage.clientHeight) / 2))
+    pic.style.width = w * zoom + 'px'
+    pic.style.height = h * zoom + 'px'
+    pic.style.transform = `translate(calc(-50% + ${x}px),calc(-50% + ${y}px))`
+    dialog.querySelector('output').textContent = Math.round(zoom * 100) + '%'
+    button('smaller').disabled = zoom <= Math.min(fit(), 0.1)
+    button('larger').disabled = zoom >= Math.max(fit() * 2, 6)
   }
-  const observer = new ResizeObserver(position)
-  function clear() {
+  function scale(next, event) {
+    const rect = stage.getBoundingClientRect()
+    const cx = event ? event.clientX - rect.left - rect.width / 2 : 0
+    const cy = event ? event.clientY - rect.top - rect.height / 2 : 0
+    next = Math.max(
+      Math.min(0.1, fit()),
+      Math.min(Math.max(6, fit() * 2), next),
+    )
+    x = cx + ((x - cx) * next) / zoom
+    y = cy + ((y - cy) * next) / zoom
+    fitted = false
+    zoom = next
+    paint()
+  }
+  const observer = new ResizeObserver(paint)
+  observer.observe(stage)
+  paint()
+  function exit() {
     observer.disconnect()
-    selected = null
-    frame.hidden = true
+    dialog.close()
+    dialog.remove()
   }
-  function select(image) {
+  dialog.oncancel = (e) => {
+    e.preventDefault()
+    exit()
+  }
+  dialog.onclick = (e) => {
+    e.stopPropagation()
+    if (e.target === stage) exit()
+  }
+  button('exitPreview').onclick = exit
+  button('smaller').onclick = () => scale(zoom / 1.25)
+  button('larger').onclick = () => scale(zoom * 1.25)
+  button('fit').onclick = () => {
+    fitted = true
+    paint()
+  }
+  button('actual').onclick = () => {
+    x = y = 0
+    scale(1)
+  }
+  button('deletePicture').onclick = remove
+  stage.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault()
+      scale(zoom * Math.exp(-clamp(e.deltaY, 100) * 0.003), e)
+    },
+    { passive: false },
+  )
+  pic.ondblclick = (e) =>
+    fitted ? scale(Math.max(1, zoom * 2), e) : button('fit').click()
+  pic.onpointerdown = (e) => {
+    if (e.button !== 0) return
+    pic.setPointerCapture(e.pointerId)
+    drag = { x: e.clientX - x, y: e.clientY - y }
+  }
+  pic.onpointermove = (e) => {
+    if (!drag) return
+    x = e.clientX - drag.x
+    y = e.clientY - drag.y
+    paint()
+  }
+  pic.onlostpointercapture = () => {
+    drag = null
+  }
+  dialog.onkeydown = (e) => {
+    e.stopPropagation()
+    const action = {
+      Escape: 'exitPreview',
+      Delete: 'deletePicture',
+      Backspace: 'deletePicture',
+      '+': 'larger',
+      '=': 'larger',
+      '-': 'smaller',
+      0: 'fit',
+    }[e.key]
+    if (action) {
+      e.preventDefault()
+      button(action).click()
+    }
+  }
+  function remove() {
+    exit()
+    if (!editor.contains(image)) return
     editor.focus({ preventScroll: true })
     const r = document.createRange()
     r.selectNode(image)
-    const sel = getSelection()
-    sel.removeAllRanges()
-    sel.addRange(r)
-    remember()
-  }
-  function remove() {
-    const image = selected
-    clear()
-    if (!image || !editor.contains(image)) return
+    getSelection().removeAllRanges()
+    getSelection().addRange(r)
     const restoreAt = document.createRange()
     restoreAt.setStartBefore(image)
     restoreAt.collapse(true)
     const html = image.outerHTML
-    select(image)
     // Use the editing command to retain the native undo transaction.
     document.execCommand('delete')
     if (editor.contains(image)) {
@@ -596,38 +701,6 @@ function imageControls(editor) {
       insert(html)
     }
   }
-  editor.addEventListener('mousedown', (e) => {
-    clear()
-    if (e.target.matches('img') && e.button === 0) e.preventDefault()
-  })
-  editor.addEventListener('click', (e) => {
-    if (!e.target.matches('img')) return
-    e.preventDefault()
-    select(e.target)
-    selected = e.target
-    frame.hidden = false
-    position()
-    observer.observe(paper)
-    observer.observe(selected)
-  })
-  frame.onmousedown = (e) => e.preventDefault()
-  frame.querySelector('button').onclick = remove
-  editor.addEventListener('blur', (e) => {
-    if (!frame.contains(e.relatedTarget)) clear()
-  })
-  frame.onfocusout = clear
-  editor.addEventListener('input', clear)
-  editor.addEventListener('keydown', (e) => {
-    if (!selected || e.isComposing) return
-    if (e.key === 'Backspace' || e.key === 'Delete') {
-      e.preventDefault()
-      remove()
-    } else if (e.key === 'Escape') {
-      e.stopPropagation()
-      getSelection().collapseToEnd()
-      clear()
-    } else if (e.key.startsWith('Arrow') || e.metaKey || e.ctrlKey) clear()
-  })
 }
 function imageParagraph(src, title) {
   return '<p><img alt="' + esc(title) + '" src="' + src + '"></p>'
@@ -1783,10 +1856,8 @@ async function writeFile(d, format) {
     const root = exportRoot(d)
     if (format === 'txt' || format === 'md')
       args.text = exportText(root, d.title, format === 'md')
-    else if (format === 'docx' && root.querySelector('img')) {
-      args.word = await illustratedWord(root, () =>
-        host('wordTemplate', { html: printHTML(d, root) }),
-      )
+    else if (format === 'docx') {
+      args.word = await wordDocument(root, d.title, d.layout || preset(0))
     } else args.html = printHTML(d, root)
   }
   const dialog = $('.dialog')

@@ -240,10 +240,6 @@ func chatEndpoint(_ address: String) -> URL? {
             return try Data(contentsOf:dir.appendingPathComponent(id.uuidString),options:.mappedIfSafe)
         }
         let article = try richText(p["html"] ?? "")
-        if ext == "docx" {
-            return try article.data(from:NSRange(location:0,length:article.length),
-                                    documentAttributes:[.documentType:NSAttributedString.DocumentType.officeOpenXML])
-        }
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".pdf")
         defer { try? FileManager.default.removeItem(at:temp) }
         let op = printOperation(article)
@@ -401,15 +397,18 @@ func chatEndpoint(_ address: String) -> URL? {
                         replyHandler(png.base64EncodedString(),nil)
                     }catch{replyHandler(nil,error.localizedDescription)}
                 }
-            case "wordTemplate":
-                replyHandler(try exportData(p,ext:"docx").base64EncodedString(),nil)
             case "export":
                 guard let ext=p["format"], ["pdf","docx","md","txt"].contains(ext),
                       let dest=destination(p["title"] ?? "文稿",ext:ext) else {
                     replyHandler(nil,nil);return
                 }
                 let data:Data
-                if ext=="docx",let payload=p["word"],let word=Data(base64Encoded:payload) {data=word}
+                if ext=="docx" {
+                    guard let payload=p["word"],let word=Data(base64Encoded:payload) else {
+                        replyHandler(nil,"Word 文件生成失败");return
+                    }
+                    data=word
+                }
                 else {data=try exportData(p,ext:ext)}
                 try data.write(to:dest,options:.atomic)
                 replyHandler(dest.lastPathComponent,nil)

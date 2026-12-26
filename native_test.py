@@ -129,18 +129,24 @@ with tempfile.TemporaryDirectory() as tmp:
                 click('export:0');click('writeFile:0:'+ext)
                 await until(()=>!q('.exportChoices'))
             }
+            q('#text img').click()
+            const preview=q('#imageFrame img')
+            const width=preview.width
+            click('larger')
+            if(preview.width<=width)throw Error('zoom failed')
+            click('exitPreview')
             for(let i=0;i<2;i++){
                 q('#text img').click()
-                q('#imageFrame button').click()
+                click('deletePicture')
             }
             const originalText=q('#text').textContent
             q('#text img').click()
-            q('#imageFrame button').click()
+            click('deletePicture')
             if(q('#text img')||q('#text').textContent!==originalText)throw Error('image deletion failed')
             q('#restoreImage').click()
             await until(()=>q('#text img'))
             q('#text img').click()
-            q('#text').dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',bubbles:true}))
+            q('#imageFrame').dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',bubbles:true}))
             if(q('#text img')||q('#text').textContent!==originalText)throw Error('keyboard deletion failed')
             click('go:home')
             const findWord=()=>[...document.querySelectorAll('.row[data-a]')].filter(r=>r.querySelector('.W')&&r.querySelector('b').textContent==='test')
@@ -186,8 +192,9 @@ with tempfile.TemporaryDirectory() as tmp:
    archive=zipfile.ZipFile(folder/(title+'.docx'))
    for part in ['word/document.xml','word/_rels/document.xml.rels','[Content_Types].xml']:
     ET.fromstring(archive.read(part))
-   assert len([p for p in archive.namelist() if p.startswith('word/media/wsPic')])==3
-   assert archive.read('word/media/wsPic1.png').startswith(b'\x89PNG')
+   media=[p for p in archive.namelist() if p.startswith('word/media/') and p.endswith('.png')]
+   assert len(media)==3,media
+   assert archive.read(media[0]).startswith(b'\x89PNG')
    assert b'/Image' in (folder/(title+'.pdf')).read_bytes()
    assert 'data:image/png;base64,' in (folder/(title+'.md')).read_text()
   word=subprocess.check_output(['textutil','-convert','txt','-stdout',str(folder/(title+'.docx'))]).decode()

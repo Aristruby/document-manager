@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node check.cjs && node workflow.cjs && node features.cjs && node autosave.cjs && node draw-test.cjs",
+    "test": "node check.cjs && node workflow.cjs && node features.cjs && node autosave.cjs && node draw-test.cjs && node word-test.cjs",
     "build": "bash build.sh",
     "start": "bash build.sh && open 文枢.app",
     "native-test": "bash build.sh && python3 native_test.py"
@@ -14,7 +14,9 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "buffer": "^6.0.3",
     "d3-geo": "^3.1.2",
+    "docx": "^9.5.1",
     "dompurify": "^3.5.1",
     "esbuild": "^0.28.2",
     "jszip": "^3.10.2",
