@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node check.cjs && node workflow.cjs && node features.cjs && node autosave.cjs && node draw-test.cjs && node word-test.cjs",
+    "test": "node check.cjs && node workflow.cjs && node features.cjs && node autosave.cjs && node draw-test.cjs && node word-test.cjs && node expansion-test.cjs && node painter-test.cjs",
     "build": "bash build.sh",
     "start": "bash build.sh && open 文枢.app",
     "native-test": "bash build.sh && python3 native_test.py"

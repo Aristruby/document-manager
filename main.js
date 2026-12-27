@@ -1,3 +1,5 @@
+import { installPainter } from './format-painter.js'
+import { expand, targetWords, wantsExpansion } from './expansion.js'
 import { wordDocument } from './word-images.js'
 import { drawMap, drawSteps, example } from './drawing.js'
 import * as icons from 'lucide'
@@ -429,6 +431,7 @@ function editor(d) {
         ]
           .map(([i, a, t]) => btn('format:' + a, i, '', '', t))
           .join('') +
+        btn('painter', 'PaintRoller', '', '', '格式刷 · 单击使用一次，双击连续使用') +
         '<em></em>' +
         btn('insertPictures', 'ImagePlus', '插入图片') +
         btn('cite', 'Link', '插入引用') +
@@ -473,6 +476,7 @@ function editor(d) {
     if (d.url) $('.info').insertAdjacentHTML('beforeend', sourceButton(d.url))
     d.html = $('#text').innerHTML
     updateCount(d)
+    installPainter($('#text'), $('.tools [data-a="painter"]'), toast)
     imageControls($('#text'))
     const imageFiles = (data) =>
       [...data.files].filter((file) => file.type.startsWith('image/'))
@@ -834,13 +838,21 @@ function toggle(p) {
 const tasks = [
   '总结要点',
   '润色正文',
-  '扩写段落',
+  '扩写正文',
   '对比观点',
   '推荐关联',
   '建议分类',
   '查找矛盾',
   '综合成稿',
 ]
+let expansionMode = false
+let expansionLength = ''
+let writingResult = false
+function resetExpansion() {
+  expansionMode = false
+  expansionLength = ''
+  writingResult = false
+}
 let sources = {},
   progress = '',
   cancelled = false,
@@ -938,7 +950,7 @@ function sourceMarkup(text, forEditor = false) {
             tag +
             '</a>'
     })
-  if (!selected.length) return esc(text)
+  if (!selected.length || writingResult) return esc(text)
   return esc(text).replace(/\[(\d+\.\d+)\]/g, (tag, k) => {
     let src = sources[k]
     if (!src) return tag + '（出处未匹配）'
@@ -957,7 +969,8 @@ function aiView(el, d) {
    direct
      ? `<label class="onlineChoice"><input type="checkbox" id="onlineQA" ${db.onlineQA !== false ? 'checked' : ''}>联网搜索</label><small>${db.onlineQA !== false ? '向必应提交问题（前 300 字），必要时查询中文维基百科。' : '仅使用模型知识回答。'}</small>`
      : ` <div class="scopeList">${docs.map((x) => `<div class="line">${file(x)}<b>${esc(x.title)}</b><small><span data-doc-count="${x.id}">${countText(plain(x))} 字</span></small></div>`).join('')}</div>
- <h4>快捷分析</h4><div class="chips">${tasks.map((t, i) => btn('ask:' + i, '', t, 'border')).join('')}</div>
+ <h4>写作与分析</h4><div class="chips">${tasks.map((t, i) => btn('ask:' + i, '', t, 'border')).join('')}</div>
+ <div id="expandOptions" hidden><label>目标字数<input id="expandLength" type="number" min="1" max="100000" value="${esc(expansionLength)}"></label><small>保留原文视角，直接生成正文。长稿分次写作，每次请求可能计费。</small></div>
 `
  }
  <textarea id="prompt" placeholder="${direct ? '直接输入问题，无需选择文稿…' : '比较各篇的论点与证据，列出分歧…'}">${esc(prompt)}</textarea>
@@ -973,7 +986,54 @@ function aiView(el, d) {
       right()
     }
   }
-  $('#prompt').oninput = (e) => (prompt = e.target.value)
+  function syncWriting() {
+    if (direct) return
+    const active = expansionMode || wantsExpansion(prompt)
+    $('#expandOptions').hidden = !active
+    $('#expandLength').placeholder = targetWords(prompt) || '自动'
+    $('#prompt').placeholder = active
+      ? '描述文体、视角和希望展开的细节…'
+      : '比较各篇的论点与证据，列出分歧…'
+    const n = Number(expansionLength) || targetWords(prompt)
+    $('#expandOptions small').textContent =
+      n > 1800
+        ? '分段生成正文，预计至少 ' +
+          (1 + Math.ceil(n / 1800)) +
+          ' 次模型请求，可能多次计费。'
+        : '沿用原文视角，直接生成正文。长稿分次写作，可能多次计费。'
+    $('#expandLength').disabled = busy
+    $('[data-a="ask:2"]').classList.toggle('chosen', active)
+    const submit = $('#details [data-a="send"]')
+    if (submit)
+      submit.innerHTML =
+        icon('ArrowUp') +
+        (active
+          ? db.url
+            ? '开始扩写'
+            : '配置模型'
+          : db.url
+            ? '发送给模型'
+            : '运行演示')
+    if (busy && active)
+      $('#details [data-a="cancelAI"]').innerHTML = icon('Square') + '停止扩写'
+  }
+  if (!direct)
+    $('#expandLength').oninput = (e) => {
+      expansionLength = e.target.value
+      syncWriting()
+    }
+  $('#prompt').oninput = (e) => {
+    prompt = e.target.value
+    if (
+      !prompt.trim() ||
+      /(?:不要|无需|不必|不用|不需要|别)(?:再|进行)?扩写/.test(prompt)
+    ) {
+      expansionMode = false
+      expansionLength = ''
+    }
+    syncWriting()
+  }
+  syncWriting()
   if (busy)
     $$('#details button:not([data-a="cancelAI"]),#prompt').forEach(
       (x) => (x.disabled = true),
@@ -997,9 +1057,25 @@ async function ask() {
   const docs = selected.map(doc).filter((x) => x && !x.trash)
   const direct = !docs.length
   if (direct && !db.url) return toast('请先配置文字模型，或使用搜索资料')
-  if (!prompt.trim()) return toast('请先输入问题')
+  const writing = !direct && (expansionMode || wantsExpansion(prompt))
+  if (writing && !db.url) return action('settings')
+  if (!prompt.trim() && !writing) return toast('请先输入问题')
+  const target = writing
+    ? expansionLength
+      ? Number(expansionLength)
+      : targetWords(prompt)
+    : 0
+  if (
+    writing &&
+    (!Number.isSafeInteger(target) ||
+      target > 100000 ||
+      target < 0 ||
+      expansionLength === '0')
+  )
+    return toast('请输入 1 至 100000 的整数，或留空自动安排篇幅')
+  writingResult = writing
   const online = direct && db.onlineQA !== false
-  const question = prompt,
+  const question = prompt.trim() || tasks[2],
     model = db.model,
     url = db.url
   busy = true
@@ -1011,6 +1087,25 @@ async function ask() {
   function status(t) {
     progress = t
     if ($('#progress')) $('#progress').textContent = t
+  }
+  async function generate(system, context) {
+    if (cancelled) throw Error('已停止')
+    const data = JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: JSON.stringify(context) },
+      ],
+    })
+    const result = JSON.parse(await host('ai', { url, data }))
+    if (cancelled) throw Error('已停止')
+    const choice = result.choices?.[0]
+    const text = choice?.message?.content?.trim()
+    if (!text)
+      throw Error(result.error?.message || '模型没有返回正文，请检查模型配置')
+    if (choice.finish_reason === 'length')
+      throw Error('模型截断了本段，已保留前面完成的正文')
+    return text
   }
   async function request(body, partial) {
     if (cancelled) throw Error('分析已停止')
@@ -1046,8 +1141,53 @@ async function ask() {
       throw Error('模型输出被截断，请缩小范围或调整模型设置')
     return content
   }
+  let record
+  function saveResult() {
+    if (!record) {
+      record = {
+        question,
+        selected: docs.map((d) => d.id),
+        time: Date.now(),
+        model: url ? model : '本地摘录',
+        writing,
+        target,
+      }
+      db.history = [record, ...(db.history || [])].slice(0, 30)
+    }
+    Object.assign(record, { answer, sources, progress })
+    return save()
+  }
   try {
-    if (online) {
+    if (writing) {
+      const manuscripts = []
+      for (const d of docs) {
+        await indexPDF(d)
+        if (cancelled) throw Error('已停止')
+        const text = parts(d)
+          .map((x) => x.text)
+          .join('\n')
+        if (!text.trim()) throw Error('《' + d.title + '》没有可扩写的文字')
+        manuscripts.push({ title: d.title, text })
+      }
+      status(
+        await expand({
+          manuscripts,
+          question,
+          target,
+          generate,
+          count: countText,
+          update: (label, draft) => {
+            status(label)
+            if (draft) {
+              answer = draft
+              if ($('#details .response'))
+                $('#details .response').textContent = answer
+              saveResult()
+            }
+          },
+        }),
+      )
+    } else if (online) {
       status('正在联网搜索…')
       const pages = await searchQuestion(question)
       if (cancelled) throw Error('回答已停止')
@@ -1175,21 +1315,20 @@ async function ask() {
           (missing.length ? ' · 缺少文字：' + missing.join('、') : ''),
       )
     }
-    db.history = [
-      {
-        question,
-        answer,
-        sources,
-        selected: docs.map((d) => d.id),
-        time: Date.now(),
-        model: url ? model : '本地摘录',
-        progress,
-      },
-      ...(db.history || []),
-    ].slice(0, 30)
-    await save()
+    await saveResult()
   } catch (e) {
-    status(cancelled ? (direct ? '回答已停止' : '分析已停止') : e.message)
+    const reason = cancelled
+      ? writing
+        ? '扩写已停止'
+        : direct
+          ? '回答已停止'
+          : '分析已停止'
+      : e.message
+    status(
+      reason +
+        (writing && answer ? ' · 已保留 ' + countText(answer) + ' 字' : ''),
+    )
+    if (writing && answer) await saveResult()
   } finally {
     busy = false
     if (panel === 'ai') right()
@@ -1197,6 +1336,12 @@ async function ask() {
   }
 }
 function reportHTML() {
+  if (writingResult)
+    return answer
+      .split(/\n+/)
+      .filter((line) => line.trim())
+      .map((line) => '<p>' + esc(line.trim()) + '</p>')
+      .join('')
   return (
     '<p>' +
     sourceMarkup(answer, true).replaceAll('\n', '<br>') +
@@ -2395,6 +2540,7 @@ function research(initialTab) {
     if (!current() && route !== 'graph') library()
     if (!current() && route === 'graph') graph()
     if (ai) {
+      resetExpansion()
       const includeDraft =
         current() &&
         (previousPanel === 'ai'
@@ -2730,6 +2876,7 @@ async function action(a, el) {
       stopBatch = true
       break
     case 'batchAI':
+      resetExpansion()
       selected = $('.actions').added
       close()
       prompt = tasks[3]
@@ -2806,6 +2953,8 @@ async function action(a, el) {
       break
     case 'loadHistory': {
       const h = db.history[v]
+      expansionMode = writingResult = !!h.writing
+      expansionLength = h.target || ''
       selected = h.selected
       answer = h.answer
       prompt = h.question
@@ -2837,7 +2986,9 @@ async function action(a, el) {
       break
     case 'report':
       await create({
-        title: prompt.slice(0, 50) || '分析结果',
+        title: writingResult
+          ? (doc(selected[0])?.title || '文稿') + '（扩写稿）'
+          : prompt.slice(0, 50) || '分析结果',
         html: reportHTML(),
         links: [
           ...new Set(
@@ -3026,6 +3177,7 @@ async function action(a, el) {
         break
       }
       selected = k === 'picked' ? [...$('#results').picked] : []
+      if (!selected.length) resetExpansion()
       db.questionOnly = !selected.length
       save()
       sources = {}
@@ -3048,6 +3200,7 @@ async function action(a, el) {
       }
       returnRef = panel === 'compare'
       if (!busy) {
+        resetExpansion()
         selected = db.questionOnly
           ? []
           : cur
@@ -3064,14 +3217,19 @@ async function action(a, el) {
       toggle('ai')
       break
     case 'ask':
-      prompt = tasks[v]
-      $('#prompt').value = prompt
+      expansionMode = +v === 2
+      if (!expansionMode) expansionLength = ''
+      if (!expansionMode || !prompt || tasks.includes(prompt)) prompt = tasks[v]
+      right()
+      $('#prompt').focus()
       break
     case 'draw':
       artStudio(drawingIntent(prompt))
       break
     case 'send':
       if (drawingBusy) return toast('请先等待画图完成')
+      if (selected.length && (expansionMode || wantsExpansion(prompt)))
+        return ask()
       if (
         /画图|作图|绘图|画[一个张幅]|(画|绘制|生成|做一|给我|标出|标注).{0,100}(地图|流程图|步骤图|插画|插图|配图|图片)|地图.{0,60}(标出|标注)/s.test(
           prompt.trim(),
@@ -3253,6 +3411,13 @@ document.onclick = (e) => {
   }
 }
 document.onkeydown = (e) => {
+  const painter = $('.tools [data-a="painter"][aria-pressed="true"]')
+  if (painter && e.key === 'Escape') {
+    e.preventDefault()
+    painter.cancelPainter()
+    $('#toast').className = ''
+    return
+  }
   if (importing) return
   if (e.key === 'Escape')
     return $('#shade').className ? close() : dismissPanel()

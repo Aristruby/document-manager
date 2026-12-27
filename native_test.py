@@ -17,7 +17,11 @@ class Model(http.server.BaseHTTPRequestHandler):
   requests.append(data['messages'][1]['content'])
   self.send_response(200)
   self.end_headers()
-  self.wfile.write(json.dumps({'choices':[{'message':{'content':'共识 [1.1]，分歧 [2.1]'}}]}).encode())
+  answer='共识 [1.1]，分歧 [2.1]'
+  if '本次目标字数' in data['messages'][1]['content']:
+   assert '严格基于材料' not in data['messages'][0]['content']
+   answer='清晨，我推开窗户。'
+  self.wfile.write(json.dumps({'choices':[{'message':{'content':answer}}]}).encode())
 server=http.server.HTTPServer(('127.0.0.1',0),Model)
 threading.Thread(target=server.serve_forever,daemon=True).start()
 src=pathlib.Path('App.swift').read_text()
@@ -90,6 +94,12 @@ with tempfile.TemporaryDirectory() as tmp:
             if(!JSON.parse(await window.webkit.messageHandlers.host.postMessage({op:'load'})).docs.find(d=>d.id===0).html.includes('退出前输入'))throw Error('edit lost on quit')
             await until(()=>!q('#forgetKey').hidden)
             click('config');await until(()=>!q('#model'))
+            click('open:0');click('ai');click('ask:2')
+            q('#prompt').value='用第一人称扩写至一百字'
+            q('#prompt').dispatchEvent(new Event('input'))
+            click('send');await until(()=>q('#progress').innerText.includes('未达目标'))
+            if(q('.response').textContent!=='清晨，我推开窗户。')throw Error('unexpected expansion')
+            click('go:home')
             click("import");await until(()=>q('#queue'));click('runBatch')
             await until(()=>q('[data-a="batchAI"]'))
             const result=q('#report').textContent+' '+q('#queue').innerText
