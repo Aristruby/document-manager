@@ -89,6 +89,15 @@ with tempfile.TemporaryDirectory() as tmp:
             click('open:0')
             q('#text').focus()
             document.execCommand('insertText',false,'退出前输入')
+            const total=q('#count').textContent
+            const selection=getSelection()
+            for(let i=0;i<3;i++)selection.modify('extend','backward','character')
+            await until(()=>q('#count').textContent.includes('选中 3 字'))
+            click('statistics')
+            if(!q('.dialog').textContent.includes('选区字数统计'))throw Error('missing selection statistics')
+            click('close')
+            selection.removeAllRanges()
+            await until(()=>q('#count').textContent===total)
             return 'saved'
             }
             if(!JSON.parse(await window.webkit.messageHandlers.host.postMessage({op:'load'})).docs.find(d=>d.id===0).html.includes('退出前输入'))throw Error('edit lost on quit')

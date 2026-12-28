@@ -218,11 +218,31 @@ function showSaveState() {
   el.title =
     saveState === '保存失败' ? '点击重试' : '自动保存到本机 · 点击立即保存'
 }
+const charLabel = (text) => countText(text).toLocaleString('zh-CN') + ' 字'
+function selectedBodyText() {
+  const editor = $('#text')
+  const sel = getSelection()
+  if (!editor || !sel?.rangeCount || sel.isCollapsed ||
+      !editor.contains(sel.anchorNode) || !editor.contains(sel.focusNode))
+    return null
+  return sel.toString()
+}
+function showSelectionCount() {
+  const button = $('#count')
+  if (!button) return
+  const selected = selectedBodyText()
+  const label = selected === null
+    ? button.dataset.total
+    : '选中 ' + charLabel(selected) + '\n全文 ' + button.dataset.total
+  if (button.textContent !== label) button.textContent = label
+}
 function updateCount(d) {
   const text = $('#text')?.textContent ?? plain(d)
-  $('#count').textContent = countText(text).toLocaleString('zh-CN') + ' 字'
+  const total = charLabel(text)
+  $('#count').dataset.total = total
+  showSelectionCount()
   const inScope = document.querySelector('[data-doc-count="' + d.id + '"]')
-  if (inScope) inScope.textContent = $('#count').textContent
+  if (inScope) inScope.textContent = total
   showSaveState()
 }
 // Every native write is atomic and processed in order on the main actor.
@@ -262,15 +282,20 @@ window.flushWenshu = async () => {
   return saveState === '已保存'
 }
 function statistics(d) {
-  const text = $('#text')?.innerText ?? plain(d)
+  const selected = selectedBodyText()
+  const text = selected ?? $('#text')?.innerText ?? plain(d)
+  const total = $('#count').dataset.total
   const rows = [
-    ['正文字数（含标点）', $('#count').textContent],
+    selected === null
+      ? ['正文字数（含标点）', total]
+      : ['选中文字（含标点）', charLabel(selected)],
     ['汉字', (text.match(/\p{Script=Han}/gu) || []).length],
     ['英文单词', (text.match(/[A-Za-z]+(?:['’-][A-Za-z]+)*/g) || []).length],
     ['段落', text.split(/\n+/).filter((x) => x.trim()).length],
   ]
+  if (selected !== null) rows.push(['全文字数（含标点）', total])
   modal(
-    '字数统计',
+    selected === null ? '字数统计' : '选区字数统计',
     rows
       .map(
         ([name, value]) =>
@@ -771,6 +796,7 @@ function remember() {
     range = sel.getRangeAt(0).cloneRange()
 }
 document.addEventListener('selectionchange', remember)
+document.addEventListener('selectionchange', showSelectionCount)
 function insert(html) {
   let t = $('#text')
   if (!t) return

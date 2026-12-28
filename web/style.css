@@ -1173,6 +1173,8 @@ header .danger:hover {
 }
 #count {
   font-weight: 500;
+  white-space: pre;
+  line-height: 14px;
 }
 #saveStatus:not(.danger) {
   color: var(--green);

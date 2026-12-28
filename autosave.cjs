@@ -41,6 +41,23 @@ const { chromium } = require('playwright-core'),
   await click('statistics')
   assert.match(await p.innerText('.dialog'), /英文单词/)
   await click('close')
+  await p.evaluate(() => {
+    const editor = document.querySelector('#text')
+    editor.focus()
+    editor.innerHTML = '<p>中文，</p><p><b>A B</b> 😀</p>'
+    editor.dispatchEvent(new Event('input'))
+    getSelection().setBaseAndExtent(editor.lastChild, 2, editor.firstChild.firstChild, 1)
+  })
+  await p.waitForFunction(() => document.querySelector('#count').textContent === '选中 5 字\n全文 6 字')
+  assert.match(await p.innerText('#count'), /选中 5 字\s+全文 6 字/)
+  await click('statistics')
+  const stats = await p.innerText('.dialog')
+  assert.match(stats, /选区字数统计/)
+  assert.match(stats, /汉字\s*1/)
+  assert.match(stats, /英文单词\s*2/)
+  assert.match(stats, /段落\s*2/)
+  assert.match(stats, /全文字数（含标点）\s*6 字/)
+  await click('close')
   for (let width of [1308, 1150, 980]) {
     await p.setViewportSize({ width, height: 730 })
     assert.equal(await p.locator('#count').isVisible(), true)
@@ -52,6 +69,8 @@ const { chromium } = require('playwright-core'),
       ),
     )
   }
+  await p.locator('#text').click()
+  await p.waitForFunction(() => document.querySelector('#count').textContent === '6 字')
   await p.press('#text', 'End')
   await p.keyboard.type('1234567890')
   await click('go:all')
